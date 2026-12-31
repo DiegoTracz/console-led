@@ -22,6 +22,8 @@ Baixe o repositório e abra [`programa/digital/index.html`](programa/digital/ind
 - **Cobra**: coma, cresça e não bata em nada. Vence quem sobrar.
 - **Raquetes**: defenda o seu lado. Cada um tem 3 vidas. Sozinho, você joga contra um robô.
 
+Faltou gente? Nos dois jogos dá para adicionar até três robôs, um em cada lado vazio.
+
 ## Peças
 
 | Peça | Quantidade |

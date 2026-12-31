@@ -1,5 +1,6 @@
 // Cobra, de um a quatro. Sozinho, joga até bater; em grupo, vence quem sobra.
 #pragma once
+#include <stdlib.h>
 #include "base.h"
 
 class Cobra : public Jogo {
@@ -18,12 +19,15 @@ class Cobra : public Jogo {
     float morreuEm = 0;
   };
 
-  void iniciar(uint8_t lados, uint8_t, uint32_t semente) override {
+  static constexpr int DISTRAI = 7;         // uma vez em tantos passos o robô não olha e segue reto
+
+  void iniciar(uint8_t lados, uint8_t robos_, uint32_t semente) override {
     static constexpr Ponto CABECA[4] = {{4, 3}, {12, 4}, {11, 12}, {3, 11}};
     static constexpr int DIRECAO[4] = {0, 3, 2, 1};
     sorteio.semear(semente);
     tempo = falta = 0;
     passos = quantos = comidas = 0;
+    robos = robos_;
     sons.quantos = 0;
     for (int l = 0; l < LADOS; l++) {
       Bicho &b = bichos[l];
@@ -69,6 +73,9 @@ class Cobra : public Jogo {
     Ponto nova[LADOS];
     bool andava[LADOS], comeu[LADOS], bateu[LADOS];
     passos++;
+    for (int l = 0; l < LADOS; l++) {
+      if (bichos[l].viva && robos >> l & 1) bichos[l].dir = pensar(l);
+    }
     for (int l = 0; l < LADOS; l++) {
       Bicho &b = bichos[l];
       andava[l] = b.viva;
@@ -170,6 +177,60 @@ class Cobra : public Jogo {
     b.morreuEm = tempo;
     sons.por(150, 220);
   }
+  // O robô vai à comida mais perto por onde ainda caiba, longe da cabeça dos outros, e às vezes se distrai.
+  int pensar(int l) {
+    const Bicho &b = bichos[l];
+    if (!sorteio.ate(DISTRAI)) return b.dir;
+    bool cheio[N][N] = {};
+    for (const Bicho &o : bichos) {                                   // a ponta do rabo sai do lugar neste passo
+      for (int i = 0; o.viva && i < o.tamanho - 1; i++) cheio[o.corpo[i].y][o.corpo[i].x] = true;
+    }
+    int melhor = b.dir;
+    long nota = -1;
+    for (int curva = 0; curva < 4; curva++) {
+      if (curva == 2) continue;                                       // meia-volta não existe
+      int d = (b.dir + curva) % 4;
+      Ponto p{int8_t(b.corpo[0].x + DX[d]), int8_t(b.corpo[0].y + DY[d])};
+      if (!livre(cheio, p)) continue;
+      int ate, casas = espaco(cheio, p, ate);
+      bool perigo = false;
+      for (int o = 0; o < LADOS; o++) {
+        const Ponto &c = bichos[o].corpo[0];
+        perigo = perigo || (o != l && bichos[o].viva && abs(c.x - p.x) + abs(c.y - p.y) == 1);
+      }
+      long n = (casas > b.tamanho ? 100000L : casas * 100L) + (perigo ? 0 : 50000L) + (N * N - ate);
+      if (n > nota) nota = n, melhor = d;
+    }
+    return melhor;
+  }
+  static bool livre(const bool (&cheio)[N][N], Ponto p) {
+    return p.x >= 0 && p.x < N && p.y >= 0 && p.y < N && !cheio[p.y][p.x];
+  }
+  // Quantas casas se alcançam a partir de p, e em quantos passos se chega à comida (N * N se não se chega).
+  int espaco(const bool (&cheio)[N][N], Ponto p, int &ate) const {
+    bool ido[N][N];
+    memcpy(ido, cheio, sizeof ido);
+    Ponto fila[N * N];
+    int n = 0, fim = 0, longe = 0;
+    ate = N * N;
+    fila[n++] = p;
+    ido[p.y][p.x] = true;
+    for (int i = 0; i < n; longe++) {
+      for (fim = n; i < fim; i++) {
+        for (int c = 0; c < comidas; c++) {
+          if (fila[i] == comida[c] && ate == N * N) ate = longe;
+        }
+        for (int d = 0; d < 4; d++) {
+          Ponto v{int8_t(fila[i].x + DX[d]), int8_t(fila[i].y + DY[d])};
+          if (!livre(ido, v)) continue;
+          ido[v.y][v.x] = true;
+          fila[n++] = v;
+        }
+      }
+    }
+    return n;
+  }
+
   // Longe da borda, onde não há cobra nem outra comida. Mesa cheia fica sem.
   void porComida() {
     Ponto livres[N * N];
@@ -188,4 +249,5 @@ class Cobra : public Jogo {
   Sorteio sorteio;
   float tempo = 0, falta = 0;
   int passos = 0, quantos = 0;
+  uint8_t robos = 0;
 };

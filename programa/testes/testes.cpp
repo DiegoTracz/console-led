@@ -96,6 +96,38 @@ static void cobraQueEncheAMesaNaoEstoura() {
   CONFERE(b.tamanho <= N * N);
 }
 
+static void cobraRoboComeEUmDiaBate() {
+  int comeu = 0, passos = 0, vezes = 0;
+  for (uint32_t semente = 1; semente <= 200; semente++) {
+    for (uint8_t lados : {mascara({0}), mascara({1, 3}), mascara({0, 1, 2, 3})}) {
+      Cobra c;
+      c.iniciar(lados, lados, semente);
+      int n = 0;
+      while (!c.acabou() && n++ < 20000) {
+        c.passo();
+        c.sons.quantos = 0;
+      }
+      CONFERE(c.acabou());
+      if (lados == 1) comeu += c.pontos(0), passos += n, vezes++;
+    }
+  }
+  printf("robô sozinho na Cobra: come %.1f e dura %d passos, em média\n", comeu / float(vezes), passos / vezes);
+  CONFERE(comeu >= 6 * vezes && comeu <= 40 * vezes);
+}
+static void cobraRoboFogeDaParedeEDaCabecaDoOutro() {
+  int vivas = 0;
+  for (uint32_t semente = 1; semente <= 200; semente++) {
+    Cobra c;
+    c.iniciar(1, 1, semente);
+    for (int i = 0; i < 3; i++) c.bichos[0].corpo[i] = {int8_t(15 - i), 0};     // no canto, de cara para a parede
+    c.bichos[0].dir = 1;
+    c.passo();
+    vivas += c.vivo(0);
+    CONFERE(!c.vivo(0) || c.bichos[0].corpo[0] == (Cobra::Ponto{15, 1}));
+  }
+  CONFERE(vivas > 150 && vivas < 200);                         // quase sempre: ele se distrai
+}
+
 // ---- raquetes ----
 static void raquetesTerminamEComVencedor() {
   for (uint32_t semente = 1; semente < 40; semente++) {
@@ -165,6 +197,51 @@ static void sozinhoNasRaquetesGanhaUmRoboEmFrente() {
   passar(*m, 60000 * 3, {1});
   CONFERE(m->fase == Mesa::ESPERA && m->venceu >= 0);
 }
+static void alguemPoeETiraRobos() {
+  auto m = nova();
+  char t[400];
+  CONFERE(!m->mensagem(1, "r2"));                               // de pé não se mexe na mesa
+  m->mensagem(1, "l0");
+  CONFERE(!m->mensagem(1, "r0") && !m->mensagem(1, "r4") && !m->mensagem(1, "r") && !m->convidados);
+  CONFERE(m->mensagem(1, "r2") && m->mensagem(1, "r1") && m->convidados == mascara({1, 2}));
+  CONFERE(m->mensagem(1, "r1") && m->convidados == mascara({2}));
+  m->estado(1, t, sizeof t);
+  CONFERE(strstr(t, "\"lados\":[[1,0,0,0],[0,0,0,0],[2,0,0,0],[0,0,0,0]]"));
+  Quadro q;
+  m->desenhar(q);
+  CONFERE(q.p[15][5].g == CORES[2].g && q.p[15][5].r == CORES[2].r);      // a borda do robô também acende
+  CONFERE(m->mensagem(2, "l2") && !m->convidados && !m->mensagem(1, "r2"));   // a pessoa fica com o lugar dele
+  m->mensagem(2, "x");
+  m->mensagem(1, "r3");
+  m->mensagem(1, "x");
+  CONFERE(!m->convidados);
+}
+static void contraRobosNosDoisJogos() {
+  for (const char *jogo : {"j0", "j1"}) {
+    auto m = nova();
+    m->mensagem(1, "l1");
+    m->mensagem(1, jogo);
+    m->mensagem(1, "r0");
+    m->mensagem(1, "r2");
+    m->mensagem(1, "i");
+    CONFERE(m->robos == mascara({0, 2}) && m->naPartida == mascara({0, 1, 2}) && !m->mensagem(1, "r3"));
+    passar(*m, 60000 * 5, {1});
+    CONFERE(m->fase == Mesa::ESPERA && m->convidados == mascara({0, 2}) && m->venceu != 1);
+    CONFERE(m->mensagem(1, "i") && m->robos == mascara({0, 2}));             // continuam para a revanche
+    m->mensagem(1, "x");
+    CONFERE(m->fase == Mesa::ESPERA && !m->convidados && !m->naPartida);
+  }
+}
+static void quemSentaNoLugarDoRoboNaoHerdaOsPontos() {
+  auto m = nova();
+  m->mensagem(1, "l0");
+  m->mensagem(1, "j1");
+  m->mensagem(1, "i");
+  passar(*m, 60000 * 3, {1});
+  CONFERE(m->fase == Mesa::ESPERA && m->robos == mascara({2}));
+  m->mensagem(2, "l2");
+  CONFERE(!m->robos && m->venceu == -1);
+}
 static void celularQueSomeSaiEAPartidaAcaba() {
   auto m = nova();
   m->mensagem(1, "l0");
@@ -192,7 +269,7 @@ static void mensagemTortaNaoFazNada() {
   auto m = nova();
   m->mensagem(1, "l0");
   Ajustes antes = m->ajustes;
-  for (const char *t : {"", "l", "l4", "l-1", "l00000000001", "z", "b4", "b101", "b5x", "f1", "f6", "m", "m0", "m012", "m4000", "m0400", "m0040", "m0002", "m00000", "d9", "j2", "n2", "t9", ".x"}) CONFERE(!m->mensagem(1, t));
+  for (const char *t : {"", "l", "l4", "l-1", "l00000000001", "r", "r0", "r4", "r1x", "z", "b4", "b101", "b5x", "f1", "f6", "m", "m0", "m012", "m4000", "m0400", "m0040", "m0002", "m00000", "d9", "j2", "n2", "t9", ".x"}) CONFERE(!m->mensagem(1, t));
   CONFERE(!memcmp(&antes, &m->ajustes, sizeof antes) && !m->mudouAjuste);
 }
 static void duasMatrizesNaoFicamNoMesmoCanto() {
@@ -298,12 +375,17 @@ int main() {
   cobraDeFrenteBatemAsDuas();
   cobraSegueAPontaDoRabo();
   cobraQueEncheAMesaNaoEstoura();
+  cobraRoboComeEUmDiaBate();
+  cobraRoboFogeDaParedeEDaCabecaDoOutro();
   raquetesTerminamEComVencedor();
   raqueteAndaUmPontoNoToqueECorreSeSegura();
   cimaApontaParaOCentroDeQualquerLado();
   oLugarEDeQuemSentouPrimeiro();
   quemNaoSentouNaoMandaNaPartida();
   sozinhoNasRaquetesGanhaUmRoboEmFrente();
+  alguemPoeETiraRobos();
+  contraRobosNosDoisJogos();
+  quemSentaNoLugarDoRoboNaoHerdaOsPontos();
   celularQueSomeSaiEAPartidaAcaba();
   semNinguemOJogoVoltaAEspera();
   mensagemTortaNaoFazNada();

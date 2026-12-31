@@ -60,6 +60,7 @@ select{width:100%;padding:8px 4px}
   <h2>Jogo</h2>
   <div class="linha"><button id="j0">Cobra</button><button id="j1">Raquetes</button></div>
   <p id="regra"></p>
+  <div class="linha"><button id="mais">Adicionar robô</button><button id="menos">Tirar robô</button></div>
   <button id="comecar" class="forte">Começar</button>
   <div class="linha"><button id="sair">Sair do lugar</button><button id="abrir">Ajustes</button></div>
 </section>
@@ -97,12 +98,14 @@ function ligar(){
   ws.onclose=()=>{clearTimeout(desiste);if(ws!==esta)return;estado=null;mostrar();setTimeout(ligar,800)};
 }
 setInterval(()=>mandar('.'),2000);
+// na partida, ou no placar dela, vale quem jogou; fora disso, quem está na mesa
+const robo=(s,l)=>s.lados[l][1]?s.lados[l][1]===2:s.lados[l][0]===2;
 function placar(s){
   for(const p of document.querySelectorAll('[data-placar]')){
     p.replaceChildren(...s.lados.flatMap(([gente,joga,vivo,pontos],l)=>{
       if(!gente&&!joga)return[];
       const e=document.createElement('span');e.style.setProperty('--cor','var(--c'+l+')');
-      e.textContent=(l===s.eu?'Você':joga===2?'Robô':NOMES[l])+(joga&&s.fase>1?' '+pontos:'');
+      e.textContent=(l===s.eu?'Você':robo(s,l)?'Robô':NOMES[l])+(joga&&s.fase>1?' '+pontos:'');
       if(s.fase===2&&joga&&!vivo)e.className='fora';
       return[e]}));
   }
@@ -122,10 +125,11 @@ function mostrar(){
     :s.fase===3||v>=0?(v===s.eu?'Você venceu!':v>=0?(s.lados[v][1]===2?'O robô venceu.':'Venceu o '+CORES[v]+'.'):s.jogo===0&&s.lados.filter(l=>l[1]).length===1?'Fim. Você comeu '+s.lados[s.eu][3]+'.':'Empate.')
     :'Você é o '+CORES[s.eu]+'. "Cima" no controle aponta para o centro da mesa.';
   $('aviso').hidden=$('aviso').hidden||!$('aviso').textContent;
-  for(let l=0;l<4;l++){const b=$('l'+l);b.classList.toggle('cheio',!!s.lados[l][0]);b.disabled=partida||!!s.lados[l][0]}
+  for(let l=0;l<4;l++){const b=$('l'+l);b.classList.toggle('cheio',!!s.lados[l][0]);b.disabled=partida||s.lados[l][0]===1;b.textContent=s.lados[l][0]===2?'Robô':NOMES[l];b.setAttribute('aria-label',NOMES[l]+(s.lados[l][0]===2?', com um robô. Sentar no lugar dele':''))}
   $('meio').textContent=partida?'Jogando':'Toque no seu lado';
   for(const j of[0,1])$('j'+j).setAttribute('aria-pressed',s.jogo===j);
-  const gente=s.lados.filter(l=>l[0]).length;
+  const gente=s.lados.filter(l=>l[0]).length;                  // com os robôs
+  $('mais').disabled=!vagoParaRobo(s).length;$('menos').disabled=!robosNaMesa(s).length;
   $('regra').textContent=s.jogo===0?(gente>1?'Coma, cresça e não bata em nada. Vence quem sobrar.':'Coma, cresça e não bata em nada. Sozinho, vale quanto você come.')
     :'Defenda o seu lado. Cada um tem 3 vidas.'+(gente<2?' Sozinho, você joga contra um robô.':'');
   const a=s.ajustes;
@@ -136,6 +140,11 @@ function mostrar(){
 }
 for(let l=0;l<4;l++)$('l'+l).onclick=()=>mandar('l'+l);
 for(const j of[0,1])$('j'+j).onclick=()=>mandar('j'+j);
+// o robô senta primeiro em frente de quem o chamou, e o último a entrar é o primeiro a sair
+const ordem=s=>[2,1,3].map(d=>(s.eu+d)%4);
+const vagoParaRobo=s=>ordem(s).filter(l=>!s.lados[l][0]),robosNaMesa=s=>ordem(s).filter(l=>s.lados[l][0]===2);
+$('mais').onclick=()=>{const l=vagoParaRobo(estado)[0];if(l!==undefined)mandar('r'+l)};
+$('menos').onclick=()=>{const l=robosNaMesa(estado).at(-1);if(l!==undefined)mandar('r'+l)};
 $('comecar').onclick=()=>mandar('i');$('sair').onclick=()=>mandar('x');$('parar').onclick=()=>mandar('p');
 $('abrir').onclick=()=>{ajustando=true;mostrar()};
 $('fechar').onclick=()=>{ajustando=false;mandar('t0');mostrar()};

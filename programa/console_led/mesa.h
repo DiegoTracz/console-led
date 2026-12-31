@@ -3,7 +3,7 @@
 // O celular manda texto curto, e quem o identifica é um número que ele sorteia e guarda:
 //   .        estou aqui (a cada 2 s)          l0 a l3  sentar num lado         x        sair do lugar
 //   d0 a d3  apertou uma direção              s        soltou                  j0, j1   escolher o jogo
-//   i        começar                          p        parar
+//   i        começar                          p        parar             r0 a r3  pôr ou tirar um robô do lado
 //   b5-b100  brilho      f2-f5  fonte em A    n0, n1   som    t0, t1  imagem de teste
 //   mPCGE    matriz P no canto C, giro G, espelho E
 // A resposta é o JSON de estado().
@@ -37,6 +37,14 @@ class Mesa {
         if (lado >= 0) cadeira[lado] = 0;
         cadeira[v] = quem;
         visto[v] = agora;
+        convidados &= ~(1 << v);                       // a pessoa fica com o lugar do robô
+        if (robos >> v & 1) limparResultado();         // e os pontos dele não são dela
+        return true;
+      case 'r':
+        if (lado < 0 || v < 0 || v >= LADOS || !parada || cadeira[v]) return false;
+        convidados ^= 1 << v;
+        mudar(ESPERA);
+        limparResultado();
         return true;
       case 'x':
         if (lado < 0) return false;
@@ -131,18 +139,18 @@ class Mesa {
       arcoIris(q);
     }
     for (int l = 0; l < LADOS; l++) {                  // quem já sentou vê a sua borda acesa
-      if (!cadeira[l] && !(fase == CONTAGEM && naPartida >> l & 1)) continue;
+      if (!cadeira[l] && !((fase == CONTAGEM ? naPartida : convidados) >> l & 1)) continue;
       for (int i = 1; i < N - 1; i++) q.porNaBorda(l, i, CORES[l]);
     }
   }
 
-  // Devolve o tamanho, ou 0 se não coube.
+  // Cada lado é [quem está: 1 pessoa, 2 robô; na partida: 1 pessoa, 2 robô; vivo; pontos]. Devolve o tamanho, ou 0 se não coube.
   int estado(uint32_t quem, char *saida, int cabe) const {
     int n = snprintf(saida, cabe, "{\"fase\":%d,\"jogo\":%d,\"eu\":%d,\"venceu\":%d,\"lados\":[", fase, escolhido, ladoDe(quem), venceu);
     for (int l = 0; l < LADOS && n < cabe; l++) {
       bool joga = naPartida >> l & 1, robo = robos >> l & 1;
       int p = fase == JOGANDO ? jogo().pontos(l) : pontos[l];
-      n += snprintf(saida + n, cabe - n, "%s[%d,%d,%d,%d]", l ? "," : "", cadeira[l] != 0, joga ? robo ? 2 : 1 : 0,
+      n += snprintf(saida + n, cabe - n, "%s[%d,%d,%d,%d]", l ? "," : "", cadeira[l] ? 1 : convidados >> l & 1 ? 2 : 0, joga ? robo ? 2 : 1 : 0,
                     fase == JOGANDO ? jogo().vivo(l) : 0, joga && fase != CONTAGEM ? p : 0);
     }
     if (n < cabe) n += snprintf(saida + n, cabe - n, "],\"ajustes\":{\"brilho\":%d,\"fonte\":%d,\"som\":%d,\"teste\":%d,\"paineis\":[", ajustes.brilho, ajustes.fonte, ajustes.som, teste);
@@ -167,7 +175,8 @@ class Mesa {
   bool teste = false;
   int escolhido = 0, venceu = -1;
   int pontos[LADOS] = {};
-  uint8_t naPartida = 0, robos = 0;
+  uint8_t naPartida = 0, robos = 0;                    // da partida, ou da última
+  uint8_t convidados = 0;                              // os robôs que alguém pôs na mesa: ficam de uma partida para a outra
   Sons sons;
   Cobra cobra;
   Raquetes raquetes;
@@ -246,10 +255,9 @@ class Mesa {
       um = l;
       gente++;
     }
-    if (escolhido == 1 && gente == 1) {                // raquetes pede dois: um robô senta em frente
-      robos = 1 << (um + 2) % 4;
-      naPartida |= robos;
-    }
+    robos = convidados;
+    if (escolhido == 1 && gente == 1 && !robos) robos = 1 << (um + 2) % 4;      // raquetes pede dois: um robô senta em frente
+    naPartida |= robos;
     contou = 0;
     mudar(CONTAGEM);
   }
@@ -263,8 +271,12 @@ class Mesa {
         limparResultado();
       }
     }
-    bool alguem = false;
-    for (int l = 0; l < LADOS; l++) alguem = alguem || (cadeira[l] && naPartida >> l & 1);
+    bool alguem = false, sentado = false;
+    for (int l = 0; l < LADOS; l++) {
+      sentado = sentado || cadeira[l];
+      alguem = alguem || (cadeira[l] && naPartida >> l & 1);
+    }
+    if (!sentado) convidados = 0;                      // os robôs saem com a última pessoa
     if (fase == JOGANDO && !alguem) {                  // robô não joga sozinho
       mudar(ESPERA);
       limparResultado();
