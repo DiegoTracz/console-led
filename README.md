@@ -10,9 +10,17 @@ Console de mesa com uma tela de 16 × 16 LEDs, controlado por uma ESP32-S3. A id
 |---|---|
 | Caixa em 3D: STL prontos e o script que os gera | pronta para as peças de teste; montagem completa ainda não provada |
 | Lista de peças e ligações | pronta |
-| Programa da ESP32 | **ainda não existe** |
+| Programa da ESP32, com dois jogos | testado no simulador; **falta provar na placa de verdade** |
+| Versão digital, para jogar no navegador | pronta |
 
-Sem o programa, dá para imprimir, montar e acender a tela com os exemplos do [FastLED](https://github.com/FastLED/FastLED), mas não para jogar.
+## Jogar agora, sem montar nada
+
+Baixe o repositório e abra [`programa/digital/index.html`](programa/digital/index.html) no navegador. Não precisa de internet nem de instalação. As regras são o mesmo código C++ que roda na ESP32.
+
+![A versão digital no computador e no celular](imagens/digital.png)
+
+- **Cobra**: coma, cresça e não bata em nada. Vence quem sobrar.
+- **Raquetes**: defenda o seu lado. Cada um tem 3 vidas. Sozinho, você joga contra um robô.
 
 ## Peças
 
@@ -45,8 +53,47 @@ O capacitor vai entre 5 V e GND, na entrada da fonte, com a faixa no GND.
 
 - **Nunca ligue a fonte no pino 5V da ESP32 com o USB do computador conectado.** Para programar, use o USB e una só os GNDs. Montado, sem o USB, ligue os 5 V da fonte no pino 5V.
 - **Não alimente as matrizes pela ESP32.** Ela não aguenta a corrente.
-- **Limite o brilho.** Branco total nas 256 luzes pede bem mais do que 3 A. No FastLED: `FastLED.setMaxPowerInVoltsAndMilliamps(5, 2500)`.
+- **Diga a sua fonte nos Ajustes.** Branco total nas 256 luzes pede bem mais do que 3 A. O programa calcula o consumo de cada imagem e baixa o brilho antes de passar do que a fonte dá.
 - Se a tela piscar ou errar cor, encurte o fio de dados ou ponha um 74AHCT125 nele.
+
+## Programa
+
+Fica em [`programa/console_led/`](programa/console_led/) e não usa nenhuma biblioteca além do núcleo da ESP32.
+
+**Pela Arduino IDE:** instale o pacote de placas `esp32`, da Espressif (testado com a versão 3.3.11), abra `console_led.ino`, escolha a placa *ESP32S3 Dev Module* e grave. Com uma placa de 8 MB, escolha também *Flash Size: 8MB* e *Partition Scheme: 8M with spiffs*.
+
+**Pelo `arduino-cli`:**
+
+```bash
+cd programa
+arduino-cli core install esp32:esp32 \
+    --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+arduino-cli compile -u -p /dev/ttyACM0 \
+    -b esp32:esp32:esp32s3:FlashSize=8M,PartitionScheme=default_8MB console_led
+```
+
+Os pinos e o nome da rede ficam em `config.h`.
+
+**Para jogar no console:**
+
+1. Entre com o celular na rede Wi-Fi **Console LED**. O controle deve abrir sozinho; se não abrir, vá a `http://192.168.4.1`. Se o celular avisar que a rede não tem internet, continue nela.
+2. Toque no lado da mesa em que você está. Cada pessoa entra com o próprio celular.
+3. Escolha o jogo e toque em Começar.
+
+**Na primeira vez**, abra Ajustes, ligue a imagem de teste e acerte a posição e o giro de cada matriz até ler 1, 2, 3 e 4. Assim não importa em que ordem ou direção você colou as matrizes.
+
+### Simular a placa
+
+[`programa/simular.sh`](programa/simular.sh) roda o programa no [esp32sim](https://github.com/mikroverk/esp32sim), sem a placa: o controle abre em `http://127.0.0.1:8080` e a tela ao vivo em `http://127.0.0.1:8080/tela`. O simulador não imita a rede Wi-Fi própria do console, então nele o programa entra numa rede simulada.
+
+### Mudar ou criar jogos
+
+As regras ficam nos `.h` (`cobra.h`, `raquetes.h`, `mesa.h`), separadas da placa. Depois de mexer:
+
+```bash
+programa/testes/rodar.sh       # confere as regras no computador
+programa/digital/construir.sh  # refaz a versão digital
+```
 
 ## Impressão
 
@@ -76,7 +123,12 @@ O segundo comando confere colisões entre as peças e refaz as imagens.
 
 ## Licença
 
-[CC BY-SA 4.0](LICENSE): pode usar, modificar e vender, com crédito e a mesma licença. O nome e a marca Blumen Tech não fazem parte dela.
+| Parte | Licença |
+|---|---|
+| Caixa, imagens e este texto | [CC BY-SA 4.0](LICENSE) |
+| Programa (`programa/`) | [GPL-3.0](programa/LICENSE) |
+
+As duas deixam usar, modificar e vender, desde que você dê o crédito e mantenha a mesma licença no que mudar. O nome e a marca Blumen Tech não fazem parte delas.
 
 A ideia nasceu do [console de LED em fita do Tech Talkies](https://www.hackster.io/techtalkies1/1d-led-game-console-with-esp32-a4db2c).
 

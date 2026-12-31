@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#10121c">
+<title>Console LED no navegador</title>
+<style>
+:root{--fundo:#10121c;--chao:#1b1f2e;--linha:#3b4260;--texto:#f1f3f8;--fraco:#a9b0c4;--c0:#4d94ff;--c1:#ff7a5c;--c2:#4be06a;--c3:#ffc933}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+body{background:var(--fundo);color:var(--texto);font:17px/1.45 system-ui,sans-serif;min-height:100vh;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:24px 48px;padding:20px 16px}
+h1{font-size:26px;line-height:1.2}h2{font-size:17px}p{color:var(--fraco)}
+button{font:inherit;color:inherit;background:var(--chao);border:2px solid var(--linha);border-radius:8px;min-height:44px;padding:6px 14px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--texto)}button:focus-visible{outline:3px solid var(--texto);outline-offset:2px}button:disabled{cursor:default}
+#caixa{width:min(94vw,calc(100vh - 150px),620px);min-width:280px;display:grid;grid-template:". n ." auto "o t l" 1fr ". s ." auto/auto 1fr auto;gap:8px}
+#caixa button{border-color:var(--cor);font-weight:700}#caixa button.cheio{background:var(--cor);color:#10121c}
+#l0{grid-area:s;--cor:var(--c0)}#l1{grid-area:l;--cor:var(--c1);writing-mode:vertical-rl}#l2{grid-area:n;--cor:var(--c2)}#l3{grid-area:o;--cor:var(--c3);writing-mode:vertical-rl;transform:rotate(180deg)}
+canvas{grid-area:t;width:100%;aspect-ratio:1;background:#07080d;border:clamp(8px,2vw,14px) solid #1c3f80;border-radius:14px;touch-action:none}
+aside{width:min(94vw,340px);display:grid;gap:16px}
+.linha{display:flex;gap:10px}.linha>*{flex:1}[aria-pressed=true]{border-color:var(--texto);box-shadow:inset 0 0 0 1px var(--texto)}
+#comecar{background:var(--texto);border-color:var(--texto);color:#10121c;font-weight:700;min-height:54px;font-size:19px}
+#recado{color:var(--texto);min-height:1.45em}
+dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:15px}dt{color:var(--cor);font-weight:700}dd{margin:0;color:var(--fraco)}
+a{color:var(--texto)}
+</style>
+</head>
+<body>
+<div id="caixa">
+  <button id="l2"></button><button id="l3"></button>
+  <canvas id="tela" width="640" height="640" role="img" aria-label="A matriz de 16 por 16 LEDs"></canvas>
+  <button id="l1"></button><button id="l0"></button>
+</div>
+<aside>
+  <h1>Console LED</h1>
+  <p>É o mesmo código de jogo que roda na ESP32. Toque nos lados da mesa para pôr ou tirar jogadores.</p>
+  <div class="linha"><button id="j0">Cobra</button><button id="j1">Raquetes</button></div>
+  <button id="comecar"></button>
+  <p id="recado" role="status"></p>
+  <dl>
+    <dt style="--cor:var(--c0)">Azul</dt><dd>setas, ou deslize o dedo na tela</dd>
+    <dt style="--cor:var(--c2)">Verde</dt><dd>W A S D</dd>
+    <dt style="--cor:var(--c1)">Laranja</dt><dd>I J K L</dd>
+    <dt style="--cor:var(--c3)">Amarelo</dt><dd>T F G H</dd>
+  </dl>
+  <button id="som" aria-pressed="false">Som desligado</button>
+</aside>
+<script src="regras.js"></script>
+<script>
+const $=id=>document.getElementById(id),CORES=['Azul','Laranja','Verde','Amarelo'];
+// teclas de cada lado: cima, direita, baixo e esquerda, como se vê na tela
+const TECLAS={};[['ArrowUp','ArrowRight','ArrowDown','ArrowLeft'],['KeyI','KeyL','KeyK','KeyJ'],['KeyW','KeyD','KeyS','KeyA'],['KeyT','KeyH','KeyG','KeyF']].forEach((t,l)=>t.forEach((k,d)=>TECLAS[k]=[l,d]));
+const g=$('tela').getContext('2d');
+let audio=null;
+(async()=>{
+  const bytes=Uint8Array.from(atob(REGRAS),c=>c.charCodeAt(0)),modulo=await WebAssembly.compile(bytes);
+  // o que a biblioteca C pede do sistema e aqui não existe
+  const vazio=Object.fromEntries(WebAssembly.Module.imports(modulo).map(i=>[i.name,()=>0]));
+  const r=(await WebAssembly.instantiate(modulo,{wasi_snapshot_preview1:vazio})).exports;
+  r._initialize();r.semear(crypto.getRandomValues(new Uint32Array(1))[0]);
+  const texto=()=>new Uint8Array(r.memory.buffer,r.texto(),400);
+  // cada lado é um "celular", com o número lado + 1
+  const mandar=(lado,t)=>{texto().set(new TextEncoder().encode(t+'\0'));return r.mandar(lado+1)};
+  const ver=()=>{const n=r.estado(1);return JSON.parse(new TextDecoder().decode(texto().slice(0,n)))};
+  mandar(0,'l0');
+
+  const teclas=[[],[],[],[]];
+  const virar=(l,d)=>mandar(l,'d'+(d+l)%4);          // a mesa espera a direção de quem está sentado no lado
+  function apertar(l,d){teclas[l]=[...teclas[l].filter(x=>x!==d),d];virar(l,d)}
+  function largar(l,d){teclas[l]=teclas[l].filter(x=>x!==d);const u=teclas[l].at(-1);if(u===undefined)mandar(l,'s');else virar(l,u)}
+  onkeydown=e=>{const t=TECLAS[e.code];if(!t||e.ctrlKey||e.metaKey||e.altKey)return;if(ver().fase===2||e.code.startsWith('Arrow'))e.preventDefault();if(!e.repeat)apertar(...t)};
+  onkeyup=e=>{const t=TECLAS[e.code];if(t)largar(...t)};
+  onblur=()=>teclas.forEach((t,l)=>{t.length=0;mandar(l,'s')});
+  let de=null,ultimo=-1;
+  $('tela').onpointerdown=e=>{de=[e.clientX,e.clientY];ultimo=-1;$('tela').setPointerCapture(e.pointerId)};
+  $('tela').onpointermove=e=>{if(!de)return;const x=e.clientX-de[0],y=e.clientY-de[1];if(Math.hypot(x,y)<14)return;
+    const d=Math.abs(x)>Math.abs(y)?(x>0?1:3):(y>0?2:0);if(d!==ultimo){if(ultimo>=0)largar(0,ultimo);apertar(0,ultimo=d)}de=[e.clientX,e.clientY]};
+  $('tela').onpointerup=$('tela').onpointercancel=()=>{de=null;if(ultimo>=0)largar(0,ultimo);ultimo=-1};
+
+  for(let l=0;l<4;l++)$('l'+l).onclick=()=>{mandar(l,ver().lados[l][0]?'x':'l'+l)};
+  for(const j of[0,1])$('j'+j).onclick=()=>mandar(0,'j'+j);
+  $('comecar').onclick=()=>{const s=ver(),l=s.lados.findIndex(x=>x[0]);mandar(l,s.fase===1||s.fase===2?'p':'i');$('comecar').blur()};
+  $('som').onclick=()=>{if(audio){audio.close();audio=null}else audio=new AudioContext();$('som').textContent=audio?'Som ligado':'Som desligado';$('som').setAttribute('aria-pressed',!!audio)};
+
+  let mostrado='';
+  function painel(){
+    const s=ver(),chave=JSON.stringify(s);
+    if(chave===mostrado)return;mostrado=chave;
+    const joga=s.fase===1||s.fase===2,gente=s.lados.filter(l=>l[0]).length;
+    s.lados.forEach(([tem,na,vivo,pontos],l)=>{const b=$('l'+l);
+      b.textContent=na===2?'Robô'+(s.fase>1?' · '+pontos:''):tem||na?CORES[l]+(na&&s.fase>1?' · '+pontos:''):joga?'—':'+ '+CORES[l];
+      b.classList.toggle('cheio',!!tem&&(s.fase!==2||!!vivo));b.disabled=joga;b.setAttribute('aria-label',CORES[l]+(tem?', na mesa. Tirar':', vazio. Pôr na mesa'))});
+    for(const j of[0,1]){$('j'+j).setAttribute('aria-pressed',s.jogo===j);$('j'+j).disabled=joga}
+    $('comecar').textContent=joga?'Parar':'Começar';$('comecar').disabled=!gente;
+    const v=s.venceu,so=s.lados.filter(l=>l[1]);
+    $('recado').textContent=joga?'':!gente?'Ponha alguém na mesa.':v>=0?(s.lados[v][1]===2?'O robô venceu.':CORES[v]+' venceu!'):s.fase===3?(s.jogo===0&&so.length===1?'Fim. Comeu '+so[0][3]+'.':'Empate.')
+      :s.jogo===1&&gente===1?'Sozinho, você joga contra um robô.':'';
+  }
+  const claro=v=>Math.round(255*Math.min(1,Math.max(0,v)));
+  function pintar(){
+    const q=new Float32Array(r.memory.buffer,r.desenhar(),768);
+    g.globalCompositeOperation='source-over';g.fillStyle='#07080d';g.fillRect(0,0,640,640);
+    for(let i=0;i<256;i++){
+      const x=i%16*40,y=(15-(i>>4))*40,[a,b,c]=[q[i*3],q[i*3+1],q[i*3+2]];
+      if(a+b+c<.01){g.fillStyle='#12141d';g.fillRect(x+3,y+3,34,34);continue}
+      g.fillStyle=`rgb(${claro(a)},${claro(b)},${claro(c)})`;g.fillRect(x+2,y+2,36,36);
+      g.fillStyle=`rgba(255,255,255,${.22*Math.max(a,b,c)})`;g.fillRect(x+11,y+11,18,18);
+    }
+  }
+  function tocar(){
+    const em=r.recolherSons();if(!audio)return;
+    const m=new DataView(r.memory.buffer);
+    for(let i=0,n=m.getInt32(em+48,true);i<n;i++){
+      const [hz,ms,atraso]=[0,2,4].map(k=>m.getUint16(em+i*6+k,true)),o=audio.createOscillator(),v=audio.createGain(),t=audio.currentTime+atraso/1000;
+      o.type='square';o.frequency.value=hz;v.gain.value=.05;o.connect(v).connect(audio.destination);o.start(t);o.stop(t+ms/1000);
+    }
+  }
+  let antes=performance.now(),sinal=0;
+  (function volta(agora){
+    const ms=Math.min(100,Math.max(0,Math.round(agora-antes)));antes+=ms;if(agora-antes>100)antes=agora;
+    if(agora-sinal>1000){sinal=agora;ver().lados.forEach((l,i)=>l[0]&&mandar(i,'.'))}
+    r.avancar(ms);tocar();pintar();painel();requestAnimationFrame(volta);
+  })(antes);
+  window.mesa={ver,mandar};
+})().catch(e=>{$('recado').textContent='Este navegador não conseguiu abrir o jogo: '+e.message});
+</script>
+</body>
+</html>
