@@ -3,6 +3,7 @@
 #include <cstring>
 #include <memory>
 #include <set>
+#include <string>
 #include "../console_led/mesa.h"
 
 static int falhas = 0, feitas = 0;
@@ -209,7 +210,7 @@ static void alguemPoeETiraRobos() {
   CONFERE(strstr(t, "\"lados\":[[1,0,0,0],[0,0,0,0],[2,0,0,0],[0,0,0,0]]"));
   Quadro q;
   m->desenhar(q);
-  CONFERE(q.p[15][5].g == CORES[2].g && q.p[15][5].r == CORES[2].r);      // a borda do robô também acende
+  CONFERE(q.p[15][5].g > .3f && q.p[15][5].g < .4f && q.p[0][5].b > .3f && q.p[5][15].r == 0);      // a borda do robô também acende
   CONFERE(m->mensagem(2, "l2") && !m->convidados && !m->mensagem(1, "r2"));   // a pessoa fica com o lugar dele
   m->mensagem(2, "x");
   m->mensagem(1, "r3");
@@ -241,6 +242,29 @@ static void quemSentaNoLugarDoRoboNaoHerdaOsPontos() {
   CONFERE(m->fase == Mesa::ESPERA && m->robos == mascara({2}));
   m->mensagem(2, "l2");
   CONFERE(!m->robos && m->venceu == -1);
+}
+static void paradaAMesaMostraOJogoEscolhido() {
+  auto m = nova();
+  m->mensagem(1, "l0");
+  for (const char *jogo : {"j1", "j0"}) {
+    m->mensagem(1, jogo);
+    std::set<std::string> quadros;
+    char t[400];
+    for (int i = 0; i < 60 * 180; i++) {                        // três minutos: mais de uma partida de mostra
+      if (i % 100 == 0) m->mensagem(1, ".");
+      m->avancar(16);
+      CONFERE(!m->sons.quantos && m->fase == Mesa::ESPERA);
+      if (i % 60) continue;
+      Quadro q;
+      m->desenhar(q);
+      quadros.insert(std::string(reinterpret_cast<char *>(&q), sizeof q));
+    }
+    m->estado(1, t, sizeof t);
+    CONFERE(quadros.size() > 100 && strstr(t, "\"venceu\":-1,\"lados\":[[1,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]]"));
+  }
+  m->mensagem(1, "i");                                          // a partida de verdade começa do zero
+  passar(*m, 3050, {1});
+  CONFERE(m->fase == Mesa::JOGANDO && m->cobra.vivas() == 1 && m->cobra.pontos(0) == 0);
 }
 static void celularQueSomeSaiEAPartidaAcaba() {
   auto m = nova();
@@ -386,6 +410,7 @@ int main() {
   alguemPoeETiraRobos();
   contraRobosNosDoisJogos();
   quemSentaNoLugarDoRoboNaoHerdaOsPontos();
+  paradaAMesaMostraOJogoEscolhido();
   celularQueSomeSaiEAPartidaAcaba();
   semNinguemOJogoVoltaAEspera();
   mensagemTortaNaoFazNada();

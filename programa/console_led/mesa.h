@@ -19,6 +19,7 @@ class Mesa {
   enum Fase { ESPERA, CONTAGEM, JOGANDO, FIM };
   static constexpr uint32_t SUMIU = 8000;              // ms sem notícia: o celular caiu ou apagou a tela
   static constexpr uint32_t TESTE = 180000;            // a imagem de teste não fica acesa para sempre
+  static constexpr float PAUSA = 1.5f;                 // segundos entre uma partida de mostra e a outra
   static constexpr float CENA = .8f, FESTA = 5;        // segundos da última cena e até voltar à espera
 
   void semear(uint32_t semente) { sorteio.semear(semente); }
@@ -63,6 +64,7 @@ class Mesa {
         if (v != escolhido) {                          // a última cena e os pontos eram do outro jogo
           mudar(ESPERA);
           limparResultado();
+          mostra = false;
         }
         escolhido = v;
         return true;
@@ -88,13 +90,21 @@ class Mesa {
   void avancar(uint32_t ms) {
     agora += ms;
     float dt = ms / 1000.f;
-    tempo += dt;
     naFase += dt;
     for (int l = 0; l < LADOS; l++) {
       if (cadeira[l] && agora - visto[l] > SUMIU) largar(l);
     }
     if (teste && agora - testeEm > TESTE) teste = false;
-    if (fase == CONTAGEM) {
+    if (fase == ESPERA) {                              // parada, a mesa mostra os robôs jogando o jogo escolhido
+      if (!mostra || acabouHa > PAUSA) {
+        jogo().iniciar(15, 15, sorteio.proximo());
+        mostra = true;
+        acabouHa = 0;
+      }
+      jogo().avancar(dt);
+      jogo().sons.quantos = 0;                         // em silêncio
+      if (jogo().acabou()) acabouHa += dt;
+    } else if (fase == CONTAGEM) {
       int n = 3 - int(naFase);
       if (n != contou && n > 0) sons.por(520, 90);
       contou = n;
@@ -135,12 +145,15 @@ class Mesa {
       int lado = 0;
       while (lado < 3 && !cadeira[lado]) lado++;
       algarismo(q, 3 - int(naFase), lado, 5, 3, 2, BRANCO * (1 - .6f * (naFase - int(naFase))));
-    } else {
-      arcoIris(q);
+    } else if (mostra) {
+      jogo().desenhar(q);
     }
     for (int l = 0; l < LADOS; l++) {                  // quem já sentou vê a sua borda acesa
       if (!cadeira[l] && !((fase == CONTAGEM ? naPartida : convidados) >> l & 1)) continue;
-      for (int i = 1; i < N - 1; i++) q.porNaBorda(l, i, CORES[l]);
+      for (int i = 1; i < N - 1; i++) {
+        if (fase == CONTAGEM) q.porNaBorda(l, i, CORES[l]);
+        else if (apagado(q.naBorda(l, i))) q.porNaBorda(l, i, CORES[l] * .35f);    // por trás do jogo que ela mostra
+      }
     }
   }
 
@@ -236,7 +249,10 @@ class Mesa {
   Jogo &jogo() { return escolhido ? static_cast<Jogo &>(raquetes) : cobra; }
   const Jogo &jogo() const { return escolhido ? static_cast<const Jogo &>(raquetes) : cobra; }
 
+  static bool apagado(Cor c) { return c.r < .2f && c.g < .2f && c.b < .2f; }
+
   void mudar(Fase f) {
+    if (fase != f) mostra = false;
     fase = f;
     naFase = 0;
   }
@@ -305,19 +321,11 @@ class Mesa {
       q.porVirado(0, x, y, CORES[c]);
     }
   }
-  void arcoIris(Quadro &q) const {
-    float centro = fmodf(tempo, 2.4f) / 2.4f * (2 * N + 10) - 6;                // nasce e some fora da mesa
-    for (int y = 0; y < N; y++) {
-      for (int x = 0; x < N; x++) {
-        float f = 1 - fabsf(x + y - centro) / 6;
-        if (f > 0) q.por(x, y, CORES[(x + y) / 4 % 4] * (f * .8f));
-      }
-    }
-  }
 
   uint32_t cadeira[LADOS] = {}, visto[LADOS] = {};
   uint32_t agora = 0, testeEm = 0;
-  float tempo = 0, naFase = 0;
+  float naFase = 0, acabouHa = 0;
+  bool mostra = false;
   int contou = 0;
   Sorteio sorteio;
 };

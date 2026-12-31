@@ -37,6 +37,9 @@ struct Quadro {
       default: por(N - 1 - linha, N - 1 - coluna, c);
     }
   }
+  Cor naBorda(int lado, int i) const {
+    return lado == 0 ? p[0][i] : lado == 1 ? p[i][N - 1] : lado == 2 ? p[N - 1][i] : p[i][0];
+  }
   // Ponto i da borda de um lado; fundo é quantos pontos para dentro da mesa.
   void porNaBorda(int lado, int i, Cor c, int fundo = 0) {
     switch (lado) {
